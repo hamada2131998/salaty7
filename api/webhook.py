@@ -3,22 +3,28 @@ from http.server import BaseHTTPRequestHandler
 from supabase import create_client
 from groq import Groq
 
-# ── إعداد الاتصالات ──────────────────────────────────────────
-TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
+# ── إعداد الاتصالات (Environment Variables) ──────────────────
+# تأكد من إضافة هذه المفاتيح في لوحة تحكم Vercel أو ملف .env محلياً
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 TELEGRAM_API   = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
 
+# الربط مع قاعدة بيانات Supabase
 supabase = create_client(
-    os.environ["SUPABASE_URL"],
-    os.environ["SUPABASE_KEY"]
+    os.environ.get("SUPABASE_URL", ""),
+    os.environ.get("SUPABASE_KEY", "")
 )
 
-groq_client = Groq(api_key=os.environ["GROQ_API_KEY"])
+# تهيئة عميل Groq للذكاء الاصطناعي
+groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
 
-# ── البحث في Supabase ─────────────────────────────────────────
+# ── البحث في Supabase (Database Search) ─────────────────────────
 def search_products(query: str) -> str:
-    """يبحث عن المنتجات في قاعدة البيانات"""
+    """
+    يقوم بالبحث عن المنتج في جدول 'market_offers' باستخدام تقنية ilike
+    للبحث الجزئي غير الحساس لحالة الأحرف.
+    """
     try:
-        # بحث في اسم المنتج
+        # البحث في عمود اسم المنتج (product_name)
         result = supabase.table("market_offers") \
             .select("store_name, product_name, offer_price, normal_price, valid_until") \
             .ilike("product_name", f"%{query}%") \
@@ -27,9 +33,11 @@ def search_products(query: str) -> str:
         if not result.data:
             return "لا يوجد منتج بهذا الاسم في قاعدة البيانات حالياً."
 
+        # تنسيق النتائج المسترجعة
         lines = []
         for row in result.data:
             saving = ""
+            # حساب الفرق بين السعر الأصلي وسعر العرض (إذا توفر)
             if row.get("normal_price") and row.get("offer_price"):
                 diff = float(row["normal_price"]) - float(row["offer_price"])
                 if diff > 0:
@@ -45,19 +53,22 @@ def search_products(query: str) -> str:
     except Exception as e:
         return f"خطأ في البحث: {str(e)}"
 
-# ── الرد الذكي عبر Groq ───────────────────────────────────────
+# ── الرد الذكي عبر Groq (AI Reasoning) ───────────────────────
 def get_ai_reply(user_message: str, products_info: str) -> str:
-    """يولد رداً ذكياً بناءً على رسالة المستخدم وبيانات المنتجات"""
+    """
+    يأخذ رسالة المستخدم ونتائج البحث من القاعدة، ثم يطلب من الذكاء الاصطناعي
+    صياغة رد باللهجة السعودية وبأسلوب 'سلتي'.
+    """
 
     system_prompt = """أنت سلتي 🛒، مدير مشتريات شخصي ذكي لعملاء بريدة في السعودية.
 شخصيتك: ودود، مباشر، تتكلم باللهجة السعودية الخليجية.
 مهمتك: تساعد العميل يلقى أرخص سعر للمنتجات اللي يبيها.
 
 قواعد مهمة:
-- لما عندك بيانات منتجات: اعرضها بشكل واضح ومنظم مع المقارنة
-- لما ما في بيانات: اعتذر بلطف واقترح بدائل
-- الردود قصيرة ومفيدة (مو أكثر من 5 أسطر)
-- استخدم إيموجي باعتدال
+- لما عندك بيانات منتجات: اعرضها بشكل واضح ومنظم مع المقارنة.
+- لما ما في بيانات: اعتذر بلطف واقترح بدائل (توقع أنك لا تملك كل بيانات السوق حالياً).
+- الردود قصيرة ومفيدة (مو أكثر من 5 أسطر).
+- استخدم إيموجي باعتدال.
 - دايم اختم بسؤال تشجيعي مثل "تبي تضيف شي ثاني؟"
 """
 
@@ -68,6 +79,7 @@ def get_ai_reply(user_message: str, products_info: str) -> str:
 
 الرجاء الرد على العميل بناءً على هذه المعلومات."""
 
+    # استدعاء موديل Llama 3 من Groq
     response = groq_client.chat.completions.create(
         model="llama3-8b-8192",
         messages=[
@@ -80,18 +92,21 @@ def get_ai_reply(user_message: str, products_info: str) -> str:
 
     return response.choices[0].message.content
 
-# ── إرسال رسالة تيليجرام ─────────────────────────────────────
+# ── إرسال رسالة تيليجرام (Telegram API) ──────────────────────
 def send_message(chat_id: int, text: str):
+    """يرسل الرد النهائي للمستخدم عبر Telegram API"""
     httpx.post(f"{TELEGRAM_API}/sendMessage", json={
         "chat_id": chat_id,
         "text": text,
         "parse_mode": "HTML"
     })
 
-# ── استخراج الكلمات المفتاحية للبحث ─────────────────────────
+# ── استخراج الكلمات المفتاحية (Keyword Extraction) ──────────
 def extract_keywords(text: str) -> str:
-    """يحاول يستخرج اسم المنتج من رسالة المستخدم"""
-    # كلمات شائعة يمكن حذفها
+    """
+    ينظف رسالة المستخدم من الكلمات الشائعة لاستخلاص اسم المنتج فقط.
+    مثال: 'أبي أرز' تتحول إلى 'أرز'.
+    """
     stop_words = ["أبي", "ابي", "أبغى", "ابغى", "بغيت", "أريد", "اريد", "كم سعر",
                   "وش سعر", "فين", "وين", "بكم", "احتاج", "عندكم"]
     result = text
@@ -99,11 +114,16 @@ def extract_keywords(text: str) -> str:
         result = result.replace(word, "").strip()
     return result if result else text
 
-# ── Vercel Handler الرئيسي ────────────────────────────────────
+# ── Vercel Handler الرئيسي (Serverless Entrypoint) ────────────
 class handler(BaseHTTPRequestHandler):
+    """
+    هذا الكلاس هو نقطة الدخول لـ Vercel. يعالج طلبات الـ POST القادمة
+    من Telegram Webhook.
+    """
 
     def do_POST(self):
         try:
+            # قراءة محتوى الرسالة القادمة من تيليجرام
             length  = int(self.headers.get("Content-Length", 0))
             body    = json.loads(self.rfile.read(length))
             message = body.get("message", {})
@@ -114,7 +134,7 @@ class handler(BaseHTTPRequestHandler):
                 self._respond(200)
                 return
 
-            # ── أوامر خاصة ──────────────────────────────────
+            # معالجة أمر البداية /start
             if text == "/start":
                 send_message(chat_id,
                     "أهلاً وسهلاً! أنا <b>سلتي</b> 🛒\n"
@@ -124,7 +144,7 @@ class handler(BaseHTTPRequestHandler):
                 self._respond(200)
                 return
 
-            # ── البحث عن المنتج ──────────────────────────────
+            # سير العمل: (تنظيف النص -> بحث في القاعدة -> توليد رد ذكي -> إرسال)
             keyword      = extract_keywords(text)
             products_info = search_products(keyword)
             reply        = get_ai_reply(text, products_info)
@@ -137,6 +157,7 @@ class handler(BaseHTTPRequestHandler):
         self._respond(200)
 
     def do_GET(self):
+        """للتأكد من أن البوت يعمل عند فتح الرابط في المتصفح"""
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Salti bot is running!")
@@ -146,4 +167,4 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def log_message(self, *args):
-        pass  # تعطيل السجلات الافتراضية
+        pass  # تعطيل سجلات HTTP الافتراضية لتقليل الضجيج

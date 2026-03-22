@@ -4,21 +4,32 @@
 
 ---
 
-## هيكل الملفات
+## 🏗️ كيف يعمل "سلتي"؟ (Architecture)
+
+يعتمد البوت على أربع ركائز أساسية:
+1.  **Telegram Bot API**: واجهة التفاعل مع المستخدم عبر الـ Webhooks.
+2.  **Supabase**: قاعدة بيانات تخزن عروض المتاجر في جدول `market_offers`.
+3.  **Groq Cloud (LLM)**: يستخدم ذكاء اصطناعي (Llama 3) لتحويل البيانات الجافة إلى ردود ودودة وذكية باللهجة السعودية.
+4.  **Vercel Functions**: لاستضافة الكود بشكل مجاني وسريع.
+
+---
+
+## 📂 هيكل الملفات
 
 ```
 salti-bot/
 ├── api/
-│   └── webhook.py       ← كود البوت الرئيسي
-├── requirements.txt     ← المكتبات المطلوبة
-├── vercel.json          ← إعدادات Vercel
-├── setup_webhook.py     ← يُشغَّل مرة واحدة فقط
+│   └── webhook.py       ← كود البوت الرئيسي ومعالجة الطلبات
+├── requirements.txt     ← المكتبات المطلوبة (مع مراعاة توافق النسخ)
+├── vercel.json          ← إعدادات Vercel لتوجيه الطلبات لـ api/webhook
+├── setup_webhook.py     ← سكربت لربط البوت بـ Vercel (يُشغَّل مرة واحدة)
+├── .gitignore           ← استثناء الملفات المؤقتة والبيئية
 └── README.md
 ```
 
 ---
 
-## خطوات النشر (اتبعها بالترتيب)
+## 🚀 خطوات النشر (اتبعها بالترتيب)
 
 ### الخطوة ١ — احصل على المفاتيح
 
@@ -43,13 +54,7 @@ salti-bot/
 1. افتح vercel.com وسجل دخول بحساب GitHub
 2. اضغط **"Add New Project"**
 3. اختر الـ repo اللي رفعته
-4. قبل النشر، اضغط **"Environment Variables"** وأضف:
-   ```
-   TELEGRAM_TOKEN   = [قيمتك]
-   SUPABASE_URL     = [قيمتك]
-   SUPABASE_KEY     = [قيمتك]
-   GROQ_API_KEY     = [قيمتك]
-   ```
+4. قبل النشر، اضغط **"Environment Variables"** وأضف المفاتيح الأربعة من الخطوة ١.
 5. اضغط **Deploy** وانتظر دقيقة
 
 ---
@@ -82,26 +87,30 @@ python setup_webhook.py
 
 ---
 
-## إضافة منتجات لقاعدة البيانات
+## 🗃️ إعداد قاعدة البيانات
 
-في Supabase → Table Editor → market_offers، أضف صفوف بهذه الأعمدة:
+في Supabase → SQL Editor، أنشئ الجدول التالي:
 
-| العمود | مثال |
-|--------|------|
-| `store_name` | العثيم |
-| `product_name` | أرز هندي 5 كيلو |
-| `offer_price` | 17 |
-| `normal_price` | 21 |
-| `valid_until` | 2025-12-31 |
-
----
-
-## استكشاف الأخطاء
-
-- **البوت لا يرد**: تحقق من Environment Variables في Vercel
-- **خطأ Supabase**: تأكد أن جدول `market_offers` موجود وفيه بيانات
-- **خطأ Groq**: تحقق من صحة الـ API Key
+```sql
+create table market_offers (
+  id bigint primary key generated always as identity,
+  store_name text not null,
+  product_name text not null,
+  offer_price float not null,
+  normal_price float,
+  valid_until date,
+  created_at timestamp with time zone default now()
+);
+```
 
 ---
 
-التكلفة الشهرية: **0 ريال** 🎉
+## 🛠️ استكشاف الأخطاء
+
+- **البوت لا يرد**: تحقق من Environment Variables في Vercel.
+- **خطأ Supabase**: تأكد أن جدول `market_offers` موجود وفيه بيانات.
+- **خطأ Groq**: تحقق من صحة الـ API Key وصلاحيته.
+
+---
+
+التكلفة الشهرية المتوقعة: **0 ريال** (باستخدام الخطط المجانية) 🎉
